@@ -19,6 +19,21 @@ describe("Ticks made without signal", () => {
     expect(queue.statusOf(1)).toBe("requested");
   });
 
+  it("remember what the list showed before the first tick, so a late tick cannot undo work done elsewhere", () => {
+    const queue = new OfflineQueue(memory());
+    queue.add({ orderId: 1, itemId: 1, status: "bought", from: "requested" });
+    // Ticked again before it was sent: the list now shows "bought", but the server still has "requested".
+    queue.add({ orderId: 1, itemId: 1, status: "sold_out", from: "bought" });
+
+    expect(queue.pending()).toEqual([{ orderId: 1, itemId: 1, status: "sold_out", from: "requested" }]);
+  });
+
+  it("queued by an older version of the app (without 'from') are still sent", () => {
+    const store = memory();
+    store.setItem("jastip-pending", JSON.stringify([change(1, "bought")]));
+    expect(new OfflineQueue(store).pending()).toEqual([change(1, "bought")]);
+  });
+
   it("survive closing the app (they are stored, not only in memory)", () => {
     const store = memory();
     new OfflineQueue(store).add(change(1, "bought"));

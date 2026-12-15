@@ -319,6 +319,31 @@ export async function setItemStatus(db: Db, orderId: number, itemId: number, sta
   });
 }
 
+/**
+ * A shopping-list tick, possibly sent long after it was made (offline queue). `from` is the status
+ * the list showed when she ticked: if the item has moved on since (on another device), the tick is
+ * not applied ("conflict"), so a late tick never undoes newer progress. A tick already in effect is
+ * "ok". Ticks queued before `from` existed are applied as before.
+ */
+export async function applyShoppingTick(
+  db: Db, orderId: number, itemId: number, status: ItemStatus, from?: ItemStatus,
+): Promise<"ok" | "refused" | "conflict"> {
+  if (!ITEM_STATUSES.includes(status) || (from !== undefined && !ITEM_STATUSES.includes(from))) return "refused";
+  let conflict = false;
+  const saved = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT 1 FROM orders WHERE id = ${orderId} FOR UPDATE`);
+    const [item] = await tx.select({ status: orderItems.status }).from(orderItems).where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)));
+    if (!item) return false;
+    if (item.status === status) return true;
+    if (from !== undefined && item.status !== from) {
+      conflict = true;
+      return false;
+    }
+    return setItemStatus(tx as unknown as Db, orderId, itemId, status);
+  });
+  return conflict ? "conflict" : saved ? "ok" : "refused";
+}
+
 /** The client called a sold-out item off. */
 export async function cancelSoldOut(db: Db, orderId: number, itemId: number) {
   return changeLine(db, orderId, itemId, async (tx, item) => {
