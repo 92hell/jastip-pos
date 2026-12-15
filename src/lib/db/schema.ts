@@ -173,6 +173,13 @@ export const orders = pgTable(
     shippedAt: timestamp("shipped_at", { withTimezone: true }),
     discount: money("discount").notNull().default(0),
     voucherApplied: boolean("voucher_applied").notNull().default(false),
+    /**
+     * The shop's voucher amount when it was applied to this order. The order is always priced with
+     * it, so changing the voucher in the settings only changes new orders. Null for an order made
+     * before this column whose voucher could not be told (it was capped): it is priced with the
+     * setting once more, and that amount is kept from then on.
+     */
+    voucherAmount: money("voucher_amount"),
     /** The voucher actually taken off (it never takes the total below zero). */
     voucher: money("voucher").notNull().default(0),
     /** Ongkir; null until she knows it. */

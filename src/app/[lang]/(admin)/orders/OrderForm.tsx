@@ -36,6 +36,8 @@ type Props = {
   /** Ready stock with something left, to add as a line. */
   stock: { id: number; name: string; store: string; price: number; available: number }[];
   stockText: Pick<Dictionary["stock"], "fromStock" | "fromStockButton" | "fromStockOption" | "stockLine" | "left">;
+  /** Set when the order has payments: the client cannot be changed any more, and this says why. */
+  clientFixedNote?: string;
 };
 
 const blankItem = (key: number, like?: OrderFormItem): OrderFormItem => ({
@@ -76,7 +78,7 @@ function preview(values: OrderFormValues, voucherAmount: number) {
   }
 }
 
-export function OrderForm({ locale, id, initial, clients, events, noEventLabel, voucherAmount, t, errorsText, resellerLabel, stock, stockText }: Props) {
+export function OrderForm({ locale, id, initial, clients, events, noEventLabel, voucherAmount, t, errorsText, resellerLabel, stock, stockText, clientFixedNote }: Props) {
   const [state, action, pending] = useActionState<OrderState, FormData>(saveOrder, {});
   // Unique per form: Next.js keeps recently visited pages (with their forms) hidden in the page.
   const uid = useId();
@@ -133,9 +135,9 @@ export function OrderForm({ locale, id, initial, clients, events, noEventLabel, 
       <FormStatus failed={Object.keys(errors).length ? errorsText.failed : undefined} />
 
       <section className="space-y-4 rounded-3xl bg-white p-5 shadow-sm">
-        <Field id={`${uid}-clientId`} label={t.client} error={error("clientId")}>
+        <Field id={`${uid}-clientId`} label={t.client} error={error("clientId")} hint={clientFixedNote}>
           {(describedBy) => (
-            <select id={`${uid}-clientId`} value={values.clientId} onChange={(e) => setValues((v) => ({ ...v, clientId: e.target.value }))}
+            <select id={`${uid}-clientId`} value={values.clientId} disabled={Boolean(clientFixedNote)} onChange={(e) => setValues((v) => ({ ...v, clientId: e.target.value }))}
               aria-invalid={Boolean(error("clientId"))} aria-describedby={describedBy} className={inputClass(Boolean(error("clientId")))}>
               <option value="">{t.chooseClient}</option>
               {clients.map((c) => (

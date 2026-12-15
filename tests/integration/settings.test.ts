@@ -58,6 +58,17 @@ describe("Shop settings", () => {
     expect((await getSettings(db)).shopName).toBe("JASTIP TITIPLAILIYUK");
   });
 
+  it("read the voucher the way amounts are typed everywhere else (10rb, 10.000, Rp 10.000); empty means no voucher", async () => {
+    for (const [typed, saved] of [["10rb", 10_000], ["10.000", 10_000], ["Rp 15.000", 15_000], ["25k", 25_000], ["", 0]] as const) {
+      expect((await updateSettings(db, { ...VALID, voucherAmount: typed })).ok, typed).toBe(true);
+      expect((await getSettings(db)).voucherAmount, typed).toBe(saved);
+    }
+    for (const typed of ["sepuluh ribu", "-10rb", "2jt"]) {
+      const result = await updateSettings(db, { ...VALID, voucherAmount: typed });
+      expect(result.ok ? {} : result.errors, typed).toEqual({ voucherAmount: "invalid_amount" });
+    }
+  });
+
   it("accept a WhatsApp number, wa.me link or group invite, and at most 5 payment accounts", async () => {
     for (const whatsapp of ["0812 3456 7890", "+62 812-3456-7890", "https://wa.me/6281234567890", "https://chat.whatsapp.com/AbCdEf123", ""]) {
       expect((await updateSettings(db, { ...VALID, whatsapp })).ok, whatsapp).toBe(true);
