@@ -129,6 +129,7 @@ export const en: Dictionary = {
     viewProof: "View receipt",
     remove: "Remove",
     removeConfirm: "Remove this payment entry?",
+    creditSpent: "This credit was already used on another order: remove the payment that used it first.",
     kinds: { payment: "Paid", refund: "Refunded", to_credit: "Kept as credit" },
     credit: "Client credit: {amount}",
     overpaid: "The client paid {amount} too much (something was called off).",

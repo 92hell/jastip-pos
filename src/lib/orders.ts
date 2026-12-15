@@ -307,12 +307,14 @@ async function changeLine(db: Db, orderId: number, itemId: number, change: (tx: 
 /**
  * Moves an item along: requested → bought → arrived → packed → shipped, or to sold_out (then it
  * waits for the client's answer and is not charged). Any step can be undone, except bringing back a
- * sold-out line from ready stock once that stock has been sold to someone else.
+ * sold-out line from ready stock once that stock has been sold to someone else, and bringing back a
+ * sold-out line that was swapped while its replacement is still on the order (both would be charged).
  */
 export async function setItemStatus(db: Db, orderId: number, itemId: number, status: ItemStatus) {
   if (!ITEM_STATUSES.includes(status)) return false;
   return changeLine(db, orderId, itemId, async (tx, item) => {
     if (item.status === status) return true;
+    if (item.status === "sold_out" && item.soldOutResolution === "replaced" && (await hasReplacement(tx, orderId, item.id))) return false;
     if (item.stockItemId && item.status === "sold_out" && !(await stockAllows(tx, item.stockItemId, item.quantity))) return false;
     await tx
       .update(orderItems)
@@ -320,6 +322,16 @@ export async function setItemStatus(db: Db, orderId: number, itemId: number, sta
       .where(eq(orderItems.id, item.id));
     return true;
   });
+}
+
+/** Whether the order still has a line that replaces this sold-out one. */
+async function hasReplacement(tx: Db, orderId: number, itemId: number) {
+  const [row] = await tx
+    .select({ id: orderItems.id })
+    .from(orderItems)
+    .where(and(eq(orderItems.orderId, orderId), eq(orderItems.replacesItemId, itemId)))
+    .limit(1);
+  return Boolean(row);
 }
 
 /** The client called a sold-out item off. */
