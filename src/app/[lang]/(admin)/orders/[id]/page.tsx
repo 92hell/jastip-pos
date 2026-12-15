@@ -165,9 +165,13 @@ async function OrderDetailView({ params, searchParams }: PageProps<"/[lang]/orde
                 </span>
                 {p.hasProof && <a href={`/api/proofs/${p.id}`} target="_blank" rel="noopener" className="text-sm font-semibold text-primary underline">{t.payments.viewProof}</a>}
                 <div className="ml-auto">
-                  <ActionButton action={removePayment} fields={{ locale, orderId: order.id, paymentId: p.id }} confirmText={t.payments.removeConfirm}
-                    label={`${t.payments.remove}: ${money(p.amount)} ${formatDay(p.paidOn, locale)}`}
-                    className="rounded-full border border-danger px-3 py-1 text-sm font-semibold text-danger hover:bg-red-50">{t.payments.remove}</ActionButton>
+                  {p.kind === "to_credit" && cash!.credit < p.amount ? (
+                    <span className="text-sm text-muted">{t.payments.creditSpent}</span>
+                  ) : (
+                    <ActionButton action={removePayment} fields={{ locale, orderId: order.id, paymentId: p.id }} confirmText={t.payments.removeConfirm}
+                      label={`${t.payments.remove}: ${money(p.amount)} ${formatDay(p.paidOn, locale)}`}
+                      className="rounded-full border border-danger px-3 py-1 text-sm font-semibold text-danger hover:bg-red-50">{t.payments.remove}</ActionButton>
+                  )}
                 </div>
               </li>
             ))}

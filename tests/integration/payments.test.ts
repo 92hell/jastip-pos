@@ -115,6 +115,32 @@ describe("Called-off items already paid for", () => {
     await deletePayment(db, next.id, used.id);
     expect(await clientCredit(db, clientId)).toBe(200_000);
   });
+
+  describe("Removing a credit entry", () => {
+    it("is refused once the credit it created has been spent, so the credit never goes below zero", async () => {
+      const { orderId, clientId } = await paidThenCalledOff();
+      await settleOverpayment(db, orderId, "credit", { paidOn: TODAY }, null);
+      const next = await createOrder(db, {
+        clientId, note: "", bundles: [], discount: "", applyVoucher: false, shipping: "", dpPercent: "",
+        items: [{ name: "Kaos", store: "", quantity: 1, unitPrice: "200rb", feeMode: "nett", feeAmount: "", feePercent: "", bundle: "" }],
+      }, null);
+      if (!next.ok) throw new Error("order");
+      expect(await recordPayment(db, next.id, pay("200rb", "credit"), null)).toEqual({ ok: true });
+      expect(await clientCredit(db, clientId)).toBe(0);
+
+      const toCredit = (await orderMoney(db, orderId))!.payments.find((p) => p.kind === "to_credit")!;
+      expect(await deletePayment(db, orderId, toCredit.id)).toBe(false);
+      expect(await clientCredit(db, clientId)).toBe(0);
+      expect((await orderMoney(db, orderId))!.balance).toMatchObject({ overpaid: 0 });
+
+      // Removing the payment that spent it first gives the credit back; then the entry can go.
+      const [used] = (await orderMoney(db, next.id))!.payments;
+      expect(await deletePayment(db, next.id, used.id)).toBe(true);
+      expect(await deletePayment(db, orderId, toCredit.id)).toBe(true);
+      expect(await clientCredit(db, clientId)).toBe(0);
+      expect((await orderMoney(db, orderId))!.balance).toMatchObject({ overpaid: 200_000 });
+    });
+  });
 });
 
 describe("The client's invoice link", () => {
