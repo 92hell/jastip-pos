@@ -13,6 +13,15 @@ export const id = {
     offline: "Sedang offline. Daftar belanja tetap bisa dipakai; centang dikirim saat ada sinyal.",
     demoBanner: "Ini demo publik: jangan masukkan data pribadi asli. Semua data kembali seperti semula secara berkala.",
   },
+  problems: {
+    notFoundTitle: "Halaman tidak ditemukan",
+    notFoundBody: "Halaman ini tidak ada, atau datanya sudah dihapus. Cek lagi link-nya, atau kembali ke beranda.",
+    errorTitle: "Ada yang tidak beres",
+    errorBody: "Halaman ini gagal dimuat. Biasanya cukup dicoba lagi; kalau masih gagal, coba beberapa menit lagi.",
+    retry: "Coba lagi",
+    home: "Ke beranda",
+    code: "Kode: {code}",
+  },
   shop: {
     rules: "Aturan jastip",
     chatOnWhatsApp: "Chat di WhatsApp",
