@@ -96,6 +96,34 @@ describe("Sold-out items", () => {
     expect(saved.total).toBe(396_000);
   });
 
+  it("a sold-out item that was swapped cannot come back while its replacement is on the order (no double charge)", async () => {
+    const { id, input } = await newOrder([{ name: "Serum A", unitPrice: "200rb" }]);
+    const [serum] = (await getOrder(db, id))!.items;
+    await setItemStatus(db, id, serum.id, "sold_out");
+    await replaceSoldOut(db, id, serum.id, { name: "Serum B", store: "", unitPrice: "180rb" });
+    const before = (await getOrder(db, id))!;
+    expect(before.total).toBe(190_000);
+
+    // A tap on the order page, or a stale offline tick from the shopping list.
+    for (const status of ["requested", "bought", "arrived"] as const) {
+      expect(await setItemStatus(db, id, serum.id, status)).toBe(false);
+    }
+    const after = (await getOrder(db, id))!;
+    expect(after.items.map((i) => [i.name, i.status, i.soldOutResolution])).toEqual([
+      ["Serum A", "sold_out", "replaced"],
+      ["Serum B", "requested", null],
+    ]);
+    expect(after.total).toBe(190_000);
+
+    // Once the replacement is taken off the order, the original can come back, charged once.
+    const [, replacement] = after.items;
+    await updateOrder(db, id, { ...input, items: [{ ...input.items[0], id: serum.id }] });
+    expect((await getOrder(db, id))!.items.map((i) => i.id)).toEqual([serum.id]);
+    expect(replacement.replacesItemId).toBe(serum.id);
+    expect(await setItemStatus(db, id, serum.id, "bought")).toBe(true);
+    expect((await getOrder(db, id))!.total).toBe(210_000);
+  });
+
   it("only sold-out items can be swapped or called off, and the replacement needs a name and a price", async () => {
     const { id } = await newOrder([{ name: "Tas" }]);
     const [tas] = (await getOrder(db, id))!.items;

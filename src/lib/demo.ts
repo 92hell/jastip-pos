@@ -15,9 +15,30 @@ export const DEMO_ACCOUNTS = [
   { bank: "Bank Jago", holder: "Contoh Demo Jastip", number: "000000000000" },
 ];
 
-/** Puts the public demo back to its starting point: the demo admin and the sample shop settings. */
+/**
+ * Puts the public demo back to its starting point: the demo admin and the sample shop settings.
+ *
+ * Only on a database that is already the demo's (its only account is the demo admin) or is still
+ * empty. Anything else is a real shop's database reached with DEMO_MODE=true by mistake: the server
+ * refuses to start and nothing is deleted.
+ */
 export async function resetDemo(db: Db, admin: { username: string; password: string }) {
-  await db.execute(sql`TRUNCATE users, sessions, business_settings, clients, orders, order_bundles, order_items, order_counters, events, payments, client_credits, stock_items, stock_moves RESTART IDENTITY CASCADE`);
+  await db.transaction(async (tx) => {
+    // TRUNCATE would take these locks anyway; taking them first means nothing is added between the
+    // check and the wipe.
+    await tx.execute(sql`LOCK TABLE users, clients, orders IN ACCESS EXCLUSIVE MODE`);
+    const others = await tx.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM users WHERE username <> ${admin.username}`);
+    const demoAdmins = await tx.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM users WHERE username = ${admin.username}`);
+    const data = await tx.execute<{ n: number }>(sql`SELECT (SELECT count(*) FROM clients) + (SELECT count(*) FROM orders) AS n`);
+    const isDemoDatabase = others.rows[0].n === 0 && demoAdmins.rows[0].n === 1;
+    const isEmpty = others.rows[0].n === 0 && demoAdmins.rows[0].n === 0 && Number(data.rows[0].n) === 0;
+    if (!isDemoDatabase && !isEmpty) {
+      throw new Error(
+        "DEMO_MODE=true, but this database is not the demo's: it has accounts or data of a real shop. Nothing was deleted. Set DEMO_MODE=false for this service, or point DATABASE_URL at the demo database.",
+      );
+    }
+    await tx.execute(sql`TRUNCATE users, sessions, business_settings, clients, orders, order_bundles, order_items, order_counters, events, payments, client_credits, stock_items, stock_moves RESTART IDENTITY CASCADE`);
+  });
   await ensureOwner(db, { ...admin, displayName: "Laili (demo)" });
   const saved = await updateSettings(db, {
     ...DEFAULT_SETTINGS,
