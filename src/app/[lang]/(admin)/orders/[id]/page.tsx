@@ -93,6 +93,8 @@ async function OrderDetailView({ params, searchParams }: PageProps<"/[lang]/orde
             const soldOut = item.status === "sold_out";
             const fields = { locale, orderId: order.id, itemId: item.id };
             const replaced = item.replacesItemId ? order.items.find((x) => x.id === item.replacesItemId) : undefined;
+            // Swapped and its replacement is on the order: it stays sold out (bringing it back would charge both).
+            const swapped = soldOut && item.soldOutResolution === "replaced" && order.items.some((x) => x.replacesItemId === item.id);
             return (
               <li key={item.id} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3">
                 <span className={`font-semibold ${soldOut ? "text-muted line-through" : ""}`}>{item.name}</span>
@@ -105,7 +107,7 @@ async function OrderDetailView({ params, searchParams }: PageProps<"/[lang]/orde
                 <span className="text-right text-sm text-muted">{item.fee ? `+ ${money(item.fee)}` : ""}</span>
                 <div className="col-span-2 mt-1 flex flex-wrap items-center gap-2">
                   {/* Keyed by status: when the saved status changes (e.g. shipped), the picker starts from it again. */}
-                  <StatusControl key={`${item.id}-${item.status}`} {...fields} itemName={item.name} status={item.status} t={t.items} save={t.common.save} />
+                  {!swapped && <StatusControl key={`${item.id}-${item.status}`} {...fields} itemName={item.name} status={item.status} t={t.items} save={t.common.save} />}
                   {soldOut && item.soldOutResolution && (
                     <span className="rounded-full bg-red-50 px-3 py-1 text-sm font-semibold text-danger">{t.items.resolutions[item.soldOutResolution]}</span>
                   )}
@@ -163,9 +165,13 @@ async function OrderDetailView({ params, searchParams }: PageProps<"/[lang]/orde
                 </span>
                 {p.hasProof && <a href={`/api/proofs/${p.id}`} target="_blank" rel="noopener" className="text-sm font-semibold text-primary underline">{t.payments.viewProof}</a>}
                 <div className="ml-auto">
-                  <ActionButton action={removePayment} fields={{ locale, orderId: order.id, paymentId: p.id }} confirmText={t.payments.removeConfirm}
-                    label={`${t.payments.remove}: ${money(p.amount)} ${formatDay(p.paidOn, locale)}`}
-                    className="rounded-full border border-danger px-3 py-1 text-sm font-semibold text-danger hover:bg-red-50">{t.payments.remove}</ActionButton>
+                  {p.kind === "to_credit" && cash!.credit < p.amount ? (
+                    <span className="text-sm text-muted">{t.payments.creditSpent}</span>
+                  ) : (
+                    <ActionButton action={removePayment} fields={{ locale, orderId: order.id, paymentId: p.id }} confirmText={t.payments.removeConfirm}
+                      label={`${t.payments.remove}: ${money(p.amount)} ${formatDay(p.paidOn, locale)}`}
+                      className="rounded-full border border-danger px-3 py-1 text-sm font-semibold text-danger hover:bg-red-50">{t.payments.remove}</ActionButton>
+                  )}
                 </div>
               </li>
             ))}

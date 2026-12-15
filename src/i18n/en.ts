@@ -138,6 +138,7 @@ export const en: Dictionary = {
     viewProof: "View receipt",
     remove: "Remove",
     removeConfirm: "Remove this payment entry?",
+    creditSpent: "This credit was already used on another order: remove the payment that used it first.",
     kinds: { payment: "Paid", refund: "Refunded", to_credit: "Kept as credit" },
     credit: "Client credit: {amount}",
     overpaid: "The client paid {amount} too much (something was called off).",
@@ -404,6 +405,7 @@ export const en: Dictionary = {
     proof_not_image: "The receipt must be a photo (JPG, PNG or WebP).",
     proof_too_large: "The photo is too large (max 800 KB).",
     not_overpaid: "Nothing was overpaid.",
+    client_has_payments: "This order already has payments, so its client cannot be changed. Make a new order for the other client.",
     failed: "Some fields need attention. Check the marked ones.",
   },
 };

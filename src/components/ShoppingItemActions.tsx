@@ -37,7 +37,8 @@ export function ShoppingItemActions({ orderId, itemId, name, status, labels }: {
   const bought = shown === "bought";
 
   async function set(next: Change["status"]) {
-    const change = { orderId, itemId, status: next };
+    // `status` is what the server had when the list was shown; the queue keeps it for the first tick.
+    const change: Change = { orderId, itemId, status: next, from: status };
     queue().add(change);
     notify();
     if (!navigator.onLine) return;

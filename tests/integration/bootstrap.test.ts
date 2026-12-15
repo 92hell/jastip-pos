@@ -3,7 +3,7 @@ import { authenticate, changePassword } from "@/lib/auth/accounts";
 import { LoginLimiter } from "@/lib/auth/login-limiter";
 import { createSession, validateSession } from "@/lib/auth/sessions";
 import { bootstrap } from "@/lib/bootstrap";
-import { listClients } from "@/lib/clients";
+import { createClient, listClients } from "@/lib/clients";
 import { DEMO_ACCOUNTS } from "@/lib/demo";
 import { listOrders } from "@/lib/orders";
 import { users } from "@/lib/db/schema";
@@ -42,6 +42,32 @@ describe("First start", () => {
     expect(orders).toHaveLength(3);
     expect(orders.every((o) => o.total > 0)).toBe(true);
     expect((await listClients(db)).every((c) => c.whatsapp.startsWith("6281200000"))).toBe(true);
+  });
+});
+
+describe("Demo mode on a real shop's database", () => {
+  it("refuses to start and keeps everything when the database has an account other than the demo admin", async () => {
+    vi.stubEnv("OWNER_USERNAME", "laili");
+    vi.stubEnv("OWNER_PASSWORD", "a-long-owner-password");
+    await bootstrap(db);
+    const saved = await createClient(db, { name: "Klien Asli", whatsapp: "0812-3456-7890", address: "", notes: "", isReseller: false });
+    expect(saved.ok).toBe(true);
+
+    vi.stubEnv("DEMO_MODE", "true");
+    await expect(bootstrap(db)).rejects.toThrow(/DEMO_MODE/);
+
+    expect(await authenticate(db, "laili", "a-long-owner-password")).not.toBeNull();
+    expect((await listClients(db)).map((c) => c.name)).toEqual(["Klien Asli"]);
+    expect(await authenticate(db, "demo", "demo-jastip-password")).toBeNull();
+  });
+
+  it("refuses to start when there are no accounts but there are clients", async () => {
+    const saved = await createClient(db, { name: "Klien Asli", whatsapp: "0812-3456-7890", address: "", notes: "", isReseller: false });
+    expect(saved.ok).toBe(true);
+
+    vi.stubEnv("DEMO_MODE", "true");
+    await expect(bootstrap(db)).rejects.toThrow(/DEMO_MODE/);
+    expect(await listClients(db)).toHaveLength(1);
   });
 });
 

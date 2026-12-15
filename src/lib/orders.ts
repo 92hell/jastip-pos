@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import {
-  clients, ITEM_STATUSES, orderBundles, orderCounters, orderItems, orders, events,
+  clients, ITEM_STATUSES, orderBundles, orderCounters, orderItems, orders, events, payments,
   type Client, type ItemStatus, type Order, type OrderItem, type ShopEvent,
 } from "@/lib/db/schema";
 import { escapeLike, fieldErrors } from "@/lib/clients";
@@ -106,7 +106,7 @@ export const orderSchema = z
 export type OrderInput = z.input<typeof orderSchema>;
 export type OrderResult = { ok: true; id: number; number: string } | { ok: false; errors: FieldErrors };
 
-type Existing = { orderId: number; eventId: number | null; items: Map<number, Pick<OrderItem, "status">> };
+type Existing = { orderId: number; eventId: number | null; voucherAmount: number | null; items: Map<number, Pick<OrderItem, "status">> };
 
 /**
  * Validates, checks the client and event, and prices the order on the server (browser totals are
@@ -127,15 +127,16 @@ async function prepare(db: Db, input: OrderInput, existing?: Existing) {
   const status = (item: { id?: number; stockItemId: number | null }): ItemStatus =>
     (item.id && existing?.items.get(item.id)?.status) || (item.stockItemId ? "arrived" : "requested");
   const statuses = order.items.map(status);
-  const voucher = order.applyVoucher ? (await getSettings(db)).voucherAmount : 0;
+  // The voucher an order was given stays with it; only an order getting it now takes today's amount.
+  const voucherAmount = !order.applyVoucher ? 0 : existing?.voucherAmount ?? (await getSettings(db)).voucherAmount;
   const pricing: PricingInput = {
     items: order.items.map((item, i) => ({ quantity: item.quantity, unitPrice: item.unitPrice, fee: item.fee, soldOut: statuses[i] === "sold_out" })),
     bundles: order.bundles.map((b) => ({ key: b.key, fee: b.fee ?? 0 })),
     discount: order.discount ?? 0,
-    voucher,
+    voucher: voucherAmount,
     shipping: order.shipping,
   };
-  return { ok: true as const, order, statuses, priced: priceOrder(pricing), existing };
+  return { ok: true as const, order, statuses, priced: priceOrder(pricing), existing, voucherAmount };
 }
 
 /** An order line asks for more ready stock than is left: the transaction is rolled back. */
@@ -198,13 +199,14 @@ async function writeLines(tx: Db, orderId: number, { order, statuses, priced, ex
   if (removed.length) await tx.delete(orderItems).where(inArray(orderItems.id, removed));
 }
 
-function totals({ order, priced }: Prepared) {
+function totals({ order, priced, voucherAmount }: Prepared) {
   return {
     eventId: order.eventId,
     dpPercent: order.dpPercent,
     note: order.note,
     discount: priced.discount,
     voucherApplied: order.applyVoucher,
+    voucherAmount,
     voucher: priced.voucher,
     shipping: priced.shipping,
     itemsTotal: priced.itemsTotal,
@@ -240,15 +242,31 @@ export async function createOrder(db: Db, input: OrderInput, userId: number | nu
   }));
 }
 
-/** Updates the order's lines (each keeps its status), bundles and amounts; its number stays. */
+/**
+ * Updates the order's lines (each keeps its status), bundles and amounts; its number stays. The
+ * statuses are read under the order's lock, so an item marked sold out (or swapped) a moment before
+ * is priced as it is now, not as it was when the edit started.
+ */
 export async function updateOrder(db: Db, id: number, input: OrderInput): Promise<OrderResult> {
-  const [current] = await db.select({ number: orders.number, eventId: orders.eventId }).from(orders).where(eq(orders.id, id));
-  if (!current) return { ok: false, errors: { order: "not_found" } };
-  const lines = await db.select({ id: orderItems.id, status: orderItems.status }).from(orderItems).where(eq(orderItems.orderId, id));
-  const prepared = await prepare(db, input, { orderId: id, eventId: current.eventId, items: new Map(lines.map((l) => [l.id, l])) });
-  if (!prepared.ok) return prepared;
-  return unlessShort(() => db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT 1 FROM orders WHERE id = ${id} FOR UPDATE`);
+  return unlessShort(() => db.transaction(async (tx): Promise<OrderResult> => {
+    // Typed select (not raw SQL): voucher_amount is a bigint, and raw rows would bring it as a string.
+    const [current] = await tx
+      .select({ number: orders.number, eventId: orders.eventId, clientId: orders.clientId, voucherApplied: orders.voucherApplied, voucherAmount: orders.voucherAmount })
+      .from(orders)
+      .where(eq(orders.id, id))
+      .for("update");
+    if (!current) return { ok: false, errors: { order: "not_found" } };
+    const lines = await tx.select({ id: orderItems.id, status: orderItems.status }).from(orderItems).where(eq(orderItems.orderId, id));
+    const prepared = await prepare(tx as unknown as Db, input, {
+      orderId: id, eventId: current.eventId, voucherAmount: current.voucherApplied ? current.voucherAmount : null, items: new Map(lines.map((l) => [l.id, l])),
+    });
+    if (!prepared.ok) return prepared;
+    // Once money is recorded, the order belongs to its client: their credit paid it, their invoice
+    // link shows it. Choosing the wrong client is fixed before the first payment. Checked against the
+    // locked row; payments lock the same order row, so a new payment cannot slip in between.
+    if (prepared.order.clientId !== current.clientId && (await hasPayments(tx as unknown as Db, id))) {
+      return { ok: false, errors: { clientId: "client_has_payments" } };
+    }
     await reserveStock(tx as unknown as Db, prepared, id);
     await tx
       .update(orders)
@@ -259,12 +277,20 @@ export async function updateOrder(db: Db, id: number, input: OrderInput): Promis
   }));
 }
 
+/** Whether any money (payment, refund, credit) is recorded on the order. */
+export async function hasPayments(db: Db, orderId: number) {
+  const [row] = await db.select({ id: payments.id }).from(payments).where(eq(payments.orderId, orderId)).limit(1);
+  return Boolean(row);
+}
+
 /** Prices a saved order again from its stored lines, e.g. after an item sold out or was replaced. */
 async function reprice(tx: Db, orderId: number) {
   const [order] = await tx.select().from(orders).where(eq(orders.id, orderId));
   const bundles = await tx.select().from(orderBundles).where(eq(orderBundles.orderId, orderId)).orderBy(asc(orderBundles.position));
   const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(asc(orderItems.position));
-  const voucher = order.voucherApplied ? (await getSettings(tx)).voucherAmount : 0;
+  // Its own voucher amount, never today's setting: an old order's total does not move when it changes.
+  // An order from before 0006 whose voucher was capped has none yet: it takes the setting once.
+  const voucher = !order.voucherApplied ? 0 : order.voucherAmount ?? (await getSettings(tx)).voucherAmount;
   const priced = priceOrder({
     items: items.map((item) => ({
       quantity: item.quantity,
@@ -286,7 +312,7 @@ async function reprice(tx: Db, orderId: number) {
   }
   await tx
     .update(orders)
-    .set({ voucher: priced.voucher, itemsTotal: priced.itemsTotal, feesTotal: priced.feesTotal, total: priced.total, updatedAt: new Date() })
+    .set({ voucherAmount: order.voucherApplied ? voucher : order.voucherAmount, voucher: priced.voucher, itemsTotal: priced.itemsTotal, feesTotal: priced.feesTotal, total: priced.total, updatedAt: new Date() })
     .where(eq(orders.id, orderId));
 }
 
@@ -304,12 +330,14 @@ async function changeLine(db: Db, orderId: number, itemId: number, change: (tx: 
 /**
  * Moves an item along: requested → bought → arrived → packed → shipped, or to sold_out (then it
  * waits for the client's answer and is not charged). Any step can be undone, except bringing back a
- * sold-out line from ready stock once that stock has been sold to someone else.
+ * sold-out line from ready stock once that stock has been sold to someone else, and bringing back a
+ * sold-out line that was swapped while its replacement is still on the order (both would be charged).
  */
 export async function setItemStatus(db: Db, orderId: number, itemId: number, status: ItemStatus) {
   if (!ITEM_STATUSES.includes(status)) return false;
   return changeLine(db, orderId, itemId, async (tx, item) => {
     if (item.status === status) return true;
+    if (item.status === "sold_out" && item.soldOutResolution === "replaced" && (await hasReplacement(tx, orderId, item.id))) return false;
     if (item.stockItemId && item.status === "sold_out" && !(await stockAllows(tx, item.stockItemId, item.quantity))) return false;
     await tx
       .update(orderItems)
@@ -317,6 +345,41 @@ export async function setItemStatus(db: Db, orderId: number, itemId: number, sta
       .where(eq(orderItems.id, item.id));
     return true;
   });
+}
+
+/**
+ * A shopping-list tick, possibly sent long after it was made (offline queue). `from` is the status
+ * the list showed when she ticked: if the item has moved on since (on another device), the tick is
+ * not applied ("conflict"), so a late tick never undoes newer progress. A tick already in effect is
+ * "ok". Ticks queued before `from` existed are applied as before.
+ */
+export async function applyShoppingTick(
+  db: Db, orderId: number, itemId: number, status: ItemStatus, from?: ItemStatus,
+): Promise<"ok" | "refused" | "conflict"> {
+  if (!ITEM_STATUSES.includes(status) || (from !== undefined && !ITEM_STATUSES.includes(from))) return "refused";
+  let conflict = false;
+  const saved = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT 1 FROM orders WHERE id = ${orderId} FOR UPDATE`);
+    const [item] = await tx.select({ status: orderItems.status }).from(orderItems).where(and(eq(orderItems.id, itemId), eq(orderItems.orderId, orderId)));
+    if (!item) return false;
+    if (item.status === status) return true;
+    if (from !== undefined && item.status !== from) {
+      conflict = true;
+      return false;
+    }
+    return setItemStatus(tx as unknown as Db, orderId, itemId, status);
+  });
+  return conflict ? "conflict" : saved ? "ok" : "refused";
+}
+
+/** Whether the order still has a line that replaces this sold-out one. */
+async function hasReplacement(tx: Db, orderId: number, itemId: number) {
+  const [row] = await tx
+    .select({ id: orderItems.id })
+    .from(orderItems)
+    .where(and(eq(orderItems.orderId, orderId), eq(orderItems.replacesItemId, itemId)))
+    .limit(1);
+  return Boolean(row);
 }
 
 /** The client called a sold-out item off. */

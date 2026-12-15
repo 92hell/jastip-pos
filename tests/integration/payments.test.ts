@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createClient } from "@/lib/clients";
 import { getInvoice } from "@/lib/invoice";
-import { createOrder, getOrder, setItemStatus, cancelSoldOut, type OrderInput } from "@/lib/orders";
+import { createOrder, getOrder, setItemStatus, cancelSoldOut, updateOrder, type OrderInput } from "@/lib/orders";
 import { clientCredit, deletePayment, getProof, orderMoney, recordPayment, renewInvoiceLink, settleOverpayment } from "@/lib/payments";
 import { DEFAULT_SETTINGS, updateSettings } from "@/lib/settings";
 import { db } from "./setup";
@@ -115,6 +115,55 @@ describe("Called-off items already paid for", () => {
     await deletePayment(db, next.id, used.id);
     expect(await clientCredit(db, clientId)).toBe(200_000);
   });
+
+  describe("Removing a credit entry", () => {
+    it("is refused once the credit it created has been spent, so the credit never goes below zero", async () => {
+      const { orderId, clientId } = await paidThenCalledOff();
+      await settleOverpayment(db, orderId, "credit", { paidOn: TODAY }, null);
+      const next = await createOrder(db, {
+        clientId, note: "", bundles: [], discount: "", applyVoucher: false, shipping: "", dpPercent: "",
+        items: [{ name: "Kaos", store: "", quantity: 1, unitPrice: "200rb", feeMode: "nett", feeAmount: "", feePercent: "", bundle: "" }],
+      }, null);
+      if (!next.ok) throw new Error("order");
+      expect(await recordPayment(db, next.id, pay("200rb", "credit"), null)).toEqual({ ok: true });
+      expect(await clientCredit(db, clientId)).toBe(0);
+
+      const toCredit = (await orderMoney(db, orderId))!.payments.find((p) => p.kind === "to_credit")!;
+      expect(await deletePayment(db, orderId, toCredit.id)).toBe(false);
+      expect(await clientCredit(db, clientId)).toBe(0);
+      expect((await orderMoney(db, orderId))!.balance).toMatchObject({ overpaid: 0 });
+
+      // Removing the payment that spent it first gives the credit back; then the entry can go.
+      const [used] = (await orderMoney(db, next.id))!.payments;
+      expect(await deletePayment(db, next.id, used.id)).toBe(true);
+      expect(await deletePayment(db, orderId, toCredit.id)).toBe(true);
+      expect(await clientCredit(db, clientId)).toBe(0);
+      expect((await orderMoney(db, orderId))!.balance).toMatchObject({ overpaid: 200_000 });
+    });
+  });
+});
+
+describe("An order's client", () => {
+  it("cannot be changed once the order has payments (her credit would pay someone else's order, her link would show it)", async () => {
+    const { orderId } = await newOrder();
+    const order = (await getOrder(db, orderId))!;
+    const other = await createClient(db, { name: "Dina", whatsapp: "", address: "", notes: "", isReseller: false });
+    if (!other.ok) throw new Error("client");
+    const input = (clientId: number) => ({
+      clientId, note: "", bundles: [], discount: "", applyVoucher: false, shipping: "", dpPercent: "",
+      items: order.items.map((i) => ({ id: i.id, name: i.name, store: i.store, quantity: i.quantity, unitPrice: String(i.unitPrice), feeMode: "nett" as const, feeAmount: "", feePercent: "", bundle: "" })),
+    });
+
+    // No payments yet: a mistake in choosing the client can still be fixed.
+    expect(await updateOrder(db, orderId, input(other.id))).toMatchObject({ ok: true });
+    expect(await updateOrder(db, orderId, input(order.clientId))).toMatchObject({ ok: true });
+
+    await recordPayment(db, orderId, pay("100rb"), null);
+    expect(await updateOrder(db, orderId, input(other.id))).toEqual({ ok: false, errors: { clientId: "client_has_payments" } });
+    expect((await getOrder(db, orderId))!.clientId).toBe(order.clientId);
+    // Everything else can still be edited.
+    expect(await updateOrder(db, orderId, { ...input(order.clientId), note: "warna hitam" })).toMatchObject({ ok: true });
+  });
 });
 
 describe("The client's invoice link", () => {
@@ -136,7 +185,7 @@ describe("The client's invoice link", () => {
     for (const secret of ["Jl. Rahasia", "catatan pribadi", "proof", "invoiceToken", "createdBy"]) expect(text).not.toContain(secret);
   });
 
-  it("is a 128-bit token; unknown or malformed tokens show nothing; a new link replaces the old one", async () => {
+  it("is a random 32-character token (122 random bits at first, 128 once replaced); unknown or malformed tokens show nothing; a new link replaces the old one", async () => {
     const { orderId } = await newOrder();
     const old = (await getOrder(db, orderId))!.invoiceToken;
     expect(old).toMatch(/^[0-9a-f]{32}$/);
