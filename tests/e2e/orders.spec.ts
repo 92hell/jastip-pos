@@ -64,6 +64,8 @@ test("an order mixing fee types shows its total while typing, saves the same tot
   await expectUniqueIds(page);
   await page.getByRole("textbox", { name: "Ongkir", exact: true }).fill("18rb");
   await page.getByRole("button", { name: "Simpan perubahan" }).click();
+  // The edit form shows the new total while typing, so wait for the save to land on the order page.
+  await expect(page).toHaveURL(/\/id\/orders\/\d+\?saved=1$/);
   await expect(page.getByRole("region", { name: "Ringkasan" }).getByRole("definition").last()).toHaveText(rp("1.128.000"));
 
   await page.goto("/id/orders");
@@ -118,6 +120,8 @@ test("a sold-out item is swapped for a similar one, another is called off, and t
   await expect(page.getByText("pengganti Serum A")).toBeVisible();
   await expect(page.getByText("diganti", { exact: true })).toBeVisible();
   await expect(total).toHaveText(rp("270.000"));
+  // While Serum B is on the order, Serum A cannot be brought back (both would be charged).
+  await expect(page.getByLabel("Status Serum A")).toHaveCount(0);
 
   await page.getByLabel("Status Masker").selectOption({ label: "Sold out" });
   await page.getByRole("button", { name: "Simpan", exact: true }).first().click();
