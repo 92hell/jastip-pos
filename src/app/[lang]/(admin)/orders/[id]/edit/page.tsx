@@ -38,7 +38,7 @@ async function EditOrder({ params }: { params: PageProps<"/[lang]/orders/[id]/ed
   return (
     <>
       <h1 className="mb-4 font-display text-4xl">{fill(t.orders.editTitle, { number: order.number })}</h1>
-      <OrderForm locale={locale} id={order.id} clients={clients} events={events} noEventLabel={t.events.noEvent} voucherAmount={settings.voucherAmount}
+      <OrderForm locale={locale} id={order.id} clients={clients} events={events} noEventLabel={t.events.noEvent} voucherAmount={order.voucherApplied && order.voucherAmount != null ? order.voucherAmount : settings.voucherAmount}
         t={t.orders} errorsText={t.errors} resellerLabel={t.clients.reseller} initial={toFormValues(order, locale)} stock={stock} stockText={stockText(t)} />
     </>
   );

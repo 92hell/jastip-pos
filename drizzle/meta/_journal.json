@@ -43,6 +43,13 @@
       "when": 1793872040979,
       "tag": "0005_ready_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797296872187,
+      "tag": "0006_voucher_per_order",
+      "breakpoints": true
     }
   ]
 }

@@ -106,7 +106,7 @@ export const orderSchema = z
 export type OrderInput = z.input<typeof orderSchema>;
 export type OrderResult = { ok: true; id: number; number: string } | { ok: false; errors: FieldErrors };
 
-type Existing = { orderId: number; eventId: number | null; items: Map<number, Pick<OrderItem, "status">> };
+type Existing = { orderId: number; eventId: number | null; voucherAmount: number | null; items: Map<number, Pick<OrderItem, "status">> };
 
 /**
  * Validates, checks the client and event, and prices the order on the server (browser totals are
@@ -127,15 +127,16 @@ async function prepare(db: Db, input: OrderInput, existing?: Existing) {
   const status = (item: { id?: number; stockItemId: number | null }): ItemStatus =>
     (item.id && existing?.items.get(item.id)?.status) || (item.stockItemId ? "arrived" : "requested");
   const statuses = order.items.map(status);
-  const voucher = order.applyVoucher ? (await getSettings(db)).voucherAmount : 0;
+  // The voucher an order was given stays with it; only an order getting it now takes today's amount.
+  const voucherAmount = !order.applyVoucher ? 0 : existing?.voucherAmount ?? (await getSettings(db)).voucherAmount;
   const pricing: PricingInput = {
     items: order.items.map((item, i) => ({ quantity: item.quantity, unitPrice: item.unitPrice, fee: item.fee, soldOut: statuses[i] === "sold_out" })),
     bundles: order.bundles.map((b) => ({ key: b.key, fee: b.fee ?? 0 })),
     discount: order.discount ?? 0,
-    voucher,
+    voucher: voucherAmount,
     shipping: order.shipping,
   };
-  return { ok: true as const, order, statuses, priced: priceOrder(pricing), existing };
+  return { ok: true as const, order, statuses, priced: priceOrder(pricing), existing, voucherAmount };
 }
 
 /** An order line asks for more ready stock than is left: the transaction is rolled back. */
@@ -198,13 +199,14 @@ async function writeLines(tx: Db, orderId: number, { order, statuses, priced, ex
   if (removed.length) await tx.delete(orderItems).where(inArray(orderItems.id, removed));
 }
 
-function totals({ order, priced }: Prepared) {
+function totals({ order, priced, voucherAmount }: Prepared) {
   return {
     eventId: order.eventId,
     dpPercent: order.dpPercent,
     note: order.note,
     discount: priced.discount,
     voucherApplied: order.applyVoucher,
+    voucherAmount,
     voucher: priced.voucher,
     shipping: priced.shipping,
     itemsTotal: priced.itemsTotal,
@@ -247,10 +249,17 @@ export async function createOrder(db: Db, input: OrderInput, userId: number | nu
  */
 export async function updateOrder(db: Db, id: number, input: OrderInput): Promise<OrderResult> {
   return unlessShort(() => db.transaction(async (tx): Promise<OrderResult> => {
-    const [current] = await tx.execute<{ number: string; event_id: number | null }>(sql`SELECT number, event_id FROM orders WHERE id = ${id} FOR UPDATE`).then((r) => r.rows);
+    // Typed select (not raw SQL): voucher_amount is a bigint, and raw rows would bring it as a string.
+    const [current] = await tx
+      .select({ number: orders.number, eventId: orders.eventId, voucherApplied: orders.voucherApplied, voucherAmount: orders.voucherAmount })
+      .from(orders)
+      .where(eq(orders.id, id))
+      .for("update");
     if (!current) return { ok: false, errors: { order: "not_found" } };
     const lines = await tx.select({ id: orderItems.id, status: orderItems.status }).from(orderItems).where(eq(orderItems.orderId, id));
-    const prepared = await prepare(tx as unknown as Db, input, { orderId: id, eventId: current.event_id, items: new Map(lines.map((l) => [l.id, l])) });
+    const prepared = await prepare(tx as unknown as Db, input, {
+      orderId: id, eventId: current.eventId, voucherAmount: current.voucherApplied ? current.voucherAmount : null, items: new Map(lines.map((l) => [l.id, l])),
+    });
     if (!prepared.ok) return prepared;
     await reserveStock(tx as unknown as Db, prepared, id);
     await tx
@@ -267,7 +276,9 @@ async function reprice(tx: Db, orderId: number) {
   const [order] = await tx.select().from(orders).where(eq(orders.id, orderId));
   const bundles = await tx.select().from(orderBundles).where(eq(orderBundles.orderId, orderId)).orderBy(asc(orderBundles.position));
   const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(asc(orderItems.position));
-  const voucher = order.voucherApplied ? (await getSettings(tx)).voucherAmount : 0;
+  // Its own voucher amount, never today's setting: an old order's total does not move when it changes.
+  // An order from before 0006 whose voucher was capped has none yet: it takes the setting once.
+  const voucher = !order.voucherApplied ? 0 : order.voucherAmount ?? (await getSettings(tx)).voucherAmount;
   const priced = priceOrder({
     items: items.map((item) => ({
       quantity: item.quantity,
@@ -289,7 +300,7 @@ async function reprice(tx: Db, orderId: number) {
   }
   await tx
     .update(orders)
-    .set({ voucher: priced.voucher, itemsTotal: priced.itemsTotal, feesTotal: priced.feesTotal, total: priced.total, updatedAt: new Date() })
+    .set({ voucherAmount: order.voucherApplied ? voucher : order.voucherAmount, voucher: priced.voucher, itemsTotal: priced.itemsTotal, feesTotal: priced.feesTotal, total: priced.total, updatedAt: new Date() })
     .where(eq(orders.id, orderId));
 }
 
