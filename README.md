@@ -242,6 +242,6 @@ a PostgreSQL database for the app (`E2E_DATABASE_URL`, default
 | `DATABASE_URL` | (required) | PostgreSQL connection |
 | `OWNER_USERNAME`, `OWNER_PASSWORD`, `OWNER_NAME` | (none) | Owner account created on first start (password 12+ characters); later changes are made in the app |
 | `OWNER_PASSWORD_RESET` | (none) | A forgotten password: any new value puts the owner's password back to `OWNER_PASSWORD` once and signs out every device ([how](docs/DEPLOY.md#if-laili-forgets-her-password)) |
-| `DEMO_MODE` | `false` | Public demo: sample shop, fake payment accounts, demo sign-in, reset on every start (on the free plan: after every sleep) |
+| `DEMO_MODE` | `false` | Public demo: sample shop, fake payment accounts, demo sign-in, reset on every start (on the free plan: after every sleep). Refuses to start on a database that has any account other than the demo admin, or data without accounts, so a real shop is never wiped |
 | `TRUST_PROXY` | `false` | Behind a hosting proxy, use `X-Forwarded-For` for sign-in throttling |
 | `PUBLIC_URL` | (from the request) | Public address used in invoice links sent to clients |
