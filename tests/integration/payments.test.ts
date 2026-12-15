@@ -136,7 +136,7 @@ describe("The client's invoice link", () => {
     for (const secret of ["Jl. Rahasia", "catatan pribadi", "proof", "invoiceToken", "createdBy"]) expect(text).not.toContain(secret);
   });
 
-  it("is a 128-bit token; unknown or malformed tokens show nothing; a new link replaces the old one", async () => {
+  it("is a random 32-character token (122 random bits at first, 128 once replaced); unknown or malformed tokens show nothing; a new link replaces the old one", async () => {
     const { orderId } = await newOrder();
     const old = (await getOrder(db, orderId))!.invoiceToken;
     expect(old).toMatch(/^[0-9a-f]{32}$/);
