@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, inject, it } from "vitest";
+import { Pool } from "pg";
 import { createClient } from "@/lib/clients";
 import { cancelSoldOut, createOrder, getOrder, markShipped, replaceSoldOut, setItemStatus, updateOrder, type OrderInput } from "@/lib/orders";
 import { db } from "./setup";
@@ -150,5 +151,44 @@ describe("Sold-out items", () => {
     await setItemStatus(db, id, serum.id, "requested");
     expect((await getOrder(db, id))!).toMatchObject({ itemsTotal: 100_000, feesTotal: 50_000, total: 150_000 });
     expect((await getOrder(db, id))!.items[0].soldOutResolution).toBeNull();
+  });
+});
+
+describe("Editing an order while an item changes", () => {
+  it("prices the order from the statuses as they are once it holds the order's lock", async () => {
+    const { id, input } = await newOrder([{ name: "Tas" }, { name: "Dompet" }]);
+    const [tas, dompet] = (await getOrder(db, id))!.items;
+    expect((await getOrder(db, id))!.total).toBe(220_000);
+
+    // Another phone holds the order (e.g. marking Dompet sold out from the shopping list)…
+    const other = new Pool({ connectionString: inject("databaseUrl") });
+    const conn = await other.connect();
+    try {
+      await conn.query("BEGIN");
+      await conn.query("SELECT 1 FROM orders WHERE id = $1 FOR UPDATE", [id]);
+
+      // …while she saves an edit of the same order on the computer.
+      const edit = updateOrder(db, id, { ...input, note: "diubah", items: [{ ...input.items[0], id: tas.id }, { ...input.items[1], id: dompet.id }] });
+      // Wait until the edit is queued behind that lock.
+      let waiting = 0;
+      for (let i = 0; i < 250 && !waiting; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        const { rows } = await conn.query("SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')");
+        waiting = rows[0].n;
+      }
+      expect(waiting).toBeGreaterThan(0);
+      await conn.query("UPDATE order_items SET status = 'sold_out', sold_out_resolution = 'waiting', subtotal = 0, fee = 0 WHERE id = $1", [dompet.id]);
+      await conn.query("UPDATE orders SET items_total = 100000, fees_total = 10000, total = 110000 WHERE id = $1", [id]);
+      await conn.query("COMMIT");
+
+      expect(await edit).toMatchObject({ ok: true });
+    } finally {
+      conn.release();
+      await other.end();
+    }
+
+    const saved = (await getOrder(db, id))!;
+    expect(saved.items.map((i) => [i.name, i.status, i.subtotal])).toEqual([["Tas", "requested", 100_000], ["Dompet", "sold_out", 0]]);
+    expect(saved.total).toBe(110_000);
   });
 });
