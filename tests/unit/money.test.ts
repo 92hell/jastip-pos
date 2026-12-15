@@ -58,6 +58,12 @@ describe("Typed amounts", () => {
     ]) expect(parseRupiah(typed), typed).toBeNaN();
   });
 
+  it("refuse a short number with zero sen, which is more likely a missed zero (350.00 for 350.000)", () => {
+    for (const typed of ["350.00", "350,00", "Rp 350.00", "35,00", "5.00"]) expect(parseRupiah(typed), typed).toBeNaN();
+    expect(parseRupiah("1.350,00")).toBe(1_350);
+    expect(parseRupiah("3500,00")).toBe(3_500);
+  });
+
   it("read percentages with a comma or a dot, up to 100%", () => {
     expect(parsePercent("10")).toBe(1000);
     expect(parsePercent("7,5")).toBe(750);

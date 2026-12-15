@@ -23,10 +23,11 @@ export function parseRupiah(input: string): number | null {
   }
 
   // "350.000,-": the dash says "no sen". Otherwise zero sen may be written out: ",00" after dot
-  // thousands (or none), ".00" after comma thousands (or none). Never both.
+  // thousands (or none), ".00" after comma thousands (or none). Never both. A short number with
+  // zero sen ("350.00") is refused: it is more likely "350.000" with a zero missing than Rp 350.
   const sen = /^(.*?)([.,])00$/.exec(text);
   if (text.endsWith(",-")) text = text.slice(0, -2);
-  else if (sen && !sen[1].includes(sen[2])) text = sen[1];
+  else if (sen && !sen[1].includes(sen[2]) && !/^[0-9]{1,3}$/.test(sen[1])) text = sen[1];
 
   // Thousands separators, the same one throughout: "350.000", "1.250.000", "1,250,000".
   if (/^[0-9]{1,3}(\.[0-9]{3})+$/.test(text) || /^[0-9]{1,3}(,[0-9]{3})+$/.test(text)) return Number(text.replace(/[.,]/g, ""));
