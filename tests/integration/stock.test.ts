@@ -24,7 +24,7 @@ async function event(kind: "trip" | "bazaar" | "wholesale", name: string) {
 
 /** Tumbler: bought 5 at 250rb each, sold at 350rb. */
 async function tumblers(quantity = "5") {
-  const r = await createStockItem(db, { name: "Tumbler Starbucks SG", store: "Starbucks", unitCost: "250rb", price: "350rb", quantity, eventId: "", note: "" }, null);
+  const r = await createStockItem(db, { name: "Tumbler Starbucks SG", store: "Starbucks", unitCost: "250rb", price: "350rb", quantity, eventId: "", note: "" }, null, NOW);
   if (!r.ok) throw new Error(JSON.stringify(r.errors));
   return r.id;
 }
