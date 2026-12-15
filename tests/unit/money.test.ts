@@ -24,6 +24,40 @@ describe("Typed amounts", () => {
     for (const typed of ["abc", "-5000", "12.34", "1.2.3", "25rbu", "10%"]) expect(parseRupiah(typed), typed).toBeNaN();
   });
 
+  it("also read how invoices and bank apps write them: ',-', ',00', 'IDR', and '1jt 200rb'", () => {
+    const cases: [string, number][] = [
+      ["Rp 350.000,-", 350_000],
+      ["350.000,-", 350_000],
+      ["Rp350.000,00", 350_000],
+      ["1.250.000,00", 1_250_000],
+      ["1,250,000.00", 1_250_000],
+      ["350000,00", 350_000],
+      ["IDR 350.000", 350_000],
+      ["idr350000", 350_000],
+      ["IDR 1,250,000.00", 1_250_000],
+      ["1jt 200rb", 1_200_000],
+      ["1 jt 250 rb", 1_250_000],
+      ["2juta 500ribu", 2_500_000],
+      ["1jt 50k", 1_050_000],
+    ];
+    for (const [typed, expected] of cases) expect(parseRupiah(typed), typed).toBe(expected);
+  });
+
+  it("still refuse anything that could be read two ways, or is not whole rupiah", () => {
+    for (const typed of [
+      "350.000,50", // sen
+      "1.250.000.00", // same separator for thousands and decimals
+      "1,250.000", // mixed separators
+      "350.00,-",
+      "1,5jt 200rb", // a fraction and a remainder
+      "1jt 1500rb", // remainder of a million or more
+      "1jt 200", // remainder without a unit
+      "200rb 1jt",
+      "IDR",
+      "Rp IDR 5000",
+    ]) expect(parseRupiah(typed), typed).toBeNaN();
+  });
+
   it("read percentages with a comma or a dot, up to 100%", () => {
     expect(parsePercent("10")).toBe(1000);
     expect(parsePercent("7,5")).toBe(750);

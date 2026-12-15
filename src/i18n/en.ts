@@ -368,7 +368,7 @@ export const en: Dictionary = {
     rules: "Jastip rules",
     rulesHint: "One rule per line.",
     voucher: "Instagram tag voucher (Rp)",
-    voucherHint: "Enter 0 for no voucher.",
+    voucherHint: "For example 10rb. Enter 0 for no voucher.",
     demoNote: "In this demo the accounts shown are examples, not real accounts.",
   },
   errors: {

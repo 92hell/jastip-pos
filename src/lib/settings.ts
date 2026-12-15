@@ -1,6 +1,7 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { parseRupiah } from "@/lib/money";
 import type { Db } from "@/lib/db";
 import { businessSettings, type BusinessSettings, type PaymentAccount } from "@/lib/db/schema";
 
@@ -58,7 +59,11 @@ export const settingsSchema = z.object({
   whatsapp,
   paymentAccounts: z.array(paymentAccount).max(5, "too_many"),
   rules: text(2000),
-  voucherAmount: z.coerce.number().int("invalid_amount").min(0, "invalid_amount").max(1_000_000, "invalid_amount"),
+  // Typed like every other amount ("10rb", "10.000", "Rp 10.000"); empty means no voucher.
+  voucherAmount: z
+    .union([z.number(), z.string()])
+    .transform((v) => (typeof v === "number" ? v : parseRupiah(v) ?? 0))
+    .pipe(z.number("invalid_amount").int("invalid_amount").min(0, "invalid_amount").max(1_000_000, "invalid_amount")),
 });
 
 export type SettingsInput = z.input<typeof settingsSchema>;
