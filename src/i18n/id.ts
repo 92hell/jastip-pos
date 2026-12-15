@@ -377,7 +377,7 @@ export const id = {
     rules: "Aturan jastip",
     rulesHint: "Satu aturan per baris.",
     voucher: "Voucher tag Instagram (Rp)",
-    voucherHint: "Isi 0 kalau tidak ada voucher.",
+    voucherHint: "Misalnya 10rb. Isi 0 kalau tidak ada voucher.",
     demoNote: "Di demo ini rekening yang tampil adalah contoh, bukan rekening asli.",
   },
   errors: {
