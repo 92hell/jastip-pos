@@ -78,6 +78,7 @@ test("after a paid item is called off, the difference is kept as credit and pays
   await expect(payments.getByText("Klien kelebihan bayar Rp 200.000", { exact: false })).toBeVisible();
   await payments.getByRole("button", { name: /Jadikan kredit/ }).click();
   await expect(payments.getByText("Kredit klien: Rp 200.000", { exact: false })).toBeVisible();
+  const firstOrder = page.url();
 
   await page.getByRole("link", { name: client }).click();
   await page.getByRole("link", { name: "+ Pesanan baru" }).click();
@@ -91,6 +92,13 @@ test("after a paid item is called off, the difference is kept as credit and pays
   await next.getByRole("button", { name: "Catat pembayaran" }).click();
   await expect(next.getByText("Lunas", { exact: true })).toBeVisible();
   await expect(next.getByText("Kredit klien: Rp 50.000", { exact: false })).toBeVisible();
+
+  // Part of that credit is spent, so the entry that created it cannot be removed (credit would go below zero).
+  await page.goto(firstOrder);
+  const first = page.getByRole("region", { name: "Pembayaran" });
+  await expect(first.getByText("Kreditnya sudah dipakai di pesanan lain", { exact: false })).toBeVisible();
+  await expect(first.getByRole("button", { name: /^Hapus: Rp\s200\.000/ })).toHaveCount(0);
+  await expect(first.getByRole("button", { name: /^Hapus: Rp\s1\.000\.000/ })).toBeVisible();
 });
 
 test("an unknown invoice link says so, in the client's language", async ({ page }) => {
