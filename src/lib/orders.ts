@@ -240,15 +240,18 @@ export async function createOrder(db: Db, input: OrderInput, userId: number | nu
   }));
 }
 
-/** Updates the order's lines (each keeps its status), bundles and amounts; its number stays. */
+/**
+ * Updates the order's lines (each keeps its status), bundles and amounts; its number stays. The
+ * statuses are read under the order's lock, so an item marked sold out (or swapped) a moment before
+ * is priced as it is now, not as it was when the edit started.
+ */
 export async function updateOrder(db: Db, id: number, input: OrderInput): Promise<OrderResult> {
-  const [current] = await db.select({ number: orders.number, eventId: orders.eventId }).from(orders).where(eq(orders.id, id));
-  if (!current) return { ok: false, errors: { order: "not_found" } };
-  const lines = await db.select({ id: orderItems.id, status: orderItems.status }).from(orderItems).where(eq(orderItems.orderId, id));
-  const prepared = await prepare(db, input, { orderId: id, eventId: current.eventId, items: new Map(lines.map((l) => [l.id, l])) });
-  if (!prepared.ok) return prepared;
-  return unlessShort(() => db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT 1 FROM orders WHERE id = ${id} FOR UPDATE`);
+  return unlessShort(() => db.transaction(async (tx): Promise<OrderResult> => {
+    const [current] = await tx.execute<{ number: string; event_id: number | null }>(sql`SELECT number, event_id FROM orders WHERE id = ${id} FOR UPDATE`).then((r) => r.rows);
+    if (!current) return { ok: false, errors: { order: "not_found" } };
+    const lines = await tx.select({ id: orderItems.id, status: orderItems.status }).from(orderItems).where(eq(orderItems.orderId, id));
+    const prepared = await prepare(tx as unknown as Db, input, { orderId: id, eventId: current.event_id, items: new Map(lines.map((l) => [l.id, l])) });
+    if (!prepared.ok) return prepared;
     await reserveStock(tx as unknown as Db, prepared, id);
     await tx
       .update(orders)
