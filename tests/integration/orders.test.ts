@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { createClient } from "@/lib/clients";
 import { createOrder, getOrder, listOrders, setItemStatus, updateOrder, type OrderInput } from "@/lib/orders";
@@ -109,6 +110,28 @@ describe("Orders", () => {
     const next = await createOrder(db, order(siti, { applyVoucher: true }), null);
     if (!next.ok) throw new Error("order");
     expect((await getOrder(db, next.id))!.voucher).toBe(25_000);
+  });
+
+  it("price an order whose voucher 0006 could not tell with today's voucher once, then keep it", async () => {
+    await updateSettings(db, { ...DEFAULT_SETTINGS, voucherAmount: "10000" });
+    const siti = await client();
+    const result = await createOrder(db, order(siti, { applyVoucher: true, items: [item(), item({ name: "Dompet", unitPrice: "100rb" })] }), null);
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const before = (await getOrder(db, result.id))!;
+    // As migration 0006 leaves an order whose voucher was capped when it ran.
+    await db.execute(sql`UPDATE orders SET voucher_amount = NULL WHERE id = ${result.id}`);
+
+    await setItemStatus(db, result.id, before.items[1].id, "sold_out");
+    let saved = (await getOrder(db, result.id))!;
+    expect(saved.voucher).toBe(10_000);
+    expect(saved.voucherAmount).toBe(10_000);
+
+    // From then on it keeps that amount, whatever the setting becomes.
+    await updateSettings(db, { ...DEFAULT_SETTINGS, voucherAmount: "25000" });
+    await setItemStatus(db, result.id, before.items[1].id, "bought");
+    saved = (await getOrder(db, result.id))!;
+    expect(saved.voucher).toBe(10_000);
+    expect(saved.total).toBe(before.total);
   });
 
   it("refuse bad input field by field, and an unknown or deleted client", async () => {

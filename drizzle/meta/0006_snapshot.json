@@ -735,8 +735,7 @@
           "name": "voucher_amount",
           "type": "bigint",
           "primaryKey": false,
-          "notNull": true,
-          "default": 0
+          "notNull": false
         },
         "voucher": {
           "name": "voucher",

@@ -272,7 +272,8 @@ async function reprice(tx: Db, orderId: number) {
   const bundles = await tx.select().from(orderBundles).where(eq(orderBundles.orderId, orderId)).orderBy(asc(orderBundles.position));
   const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(asc(orderItems.position));
   // Its own voucher amount, never today's setting: an old order's total does not move when it changes.
-  const voucher = order.voucherApplied ? order.voucherAmount : 0;
+  // An order from before 0006 whose voucher was capped has none yet: it takes the setting once.
+  const voucher = !order.voucherApplied ? 0 : order.voucherAmount ?? (await getSettings(tx)).voucherAmount;
   const priced = priceOrder({
     items: items.map((item) => ({
       quantity: item.quantity,
@@ -294,7 +295,7 @@ async function reprice(tx: Db, orderId: number) {
   }
   await tx
     .update(orders)
-    .set({ voucher: priced.voucher, itemsTotal: priced.itemsTotal, feesTotal: priced.feesTotal, total: priced.total, updatedAt: new Date() })
+    .set({ voucherAmount: order.voucherApplied ? voucher : order.voucherAmount, voucher: priced.voucher, itemsTotal: priced.itemsTotal, feesTotal: priced.feesTotal, total: priced.total, updatedAt: new Date() })
     .where(eq(orders.id, orderId));
 }
 

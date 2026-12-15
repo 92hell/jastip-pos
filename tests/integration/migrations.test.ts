@@ -49,15 +49,18 @@ describe("Migration 0006 (voucher kept per order)", () => {
         INSERT INTO orders (number, client_id, voucher_applied, voucher, items_total, fees_total, total) VALUES
           ('TLY-2026-0001', 1, true, 10000, 350000, 25000, 365000),
           ('TLY-2026-0002', 1, false, 0, 100000, 10000, 110000),
-          ('TLY-2026-0003', 1, true, 5000, 5000, 0, 0)`);
+          ('TLY-2026-0003', 1, true, 5000, 5000, 0, 0),
+          ('TLY-2026-0004', 1, true, 0, 0, 0, 0)`);
 
       await db.toLatest();
 
       const { rows } = await db.pool.query(`SELECT number, voucher_applied, voucher, voucher_amount::int, total::int FROM orders ORDER BY number`);
       expect(rows).toEqual([
         { number: "TLY-2026-0001", voucher_applied: true, voucher: "10000", voucher_amount: 10_000, total: 365_000 },
-        { number: "TLY-2026-0002", voucher_applied: false, voucher: "0", voucher_amount: 0, total: 110_000 },
-        { number: "TLY-2026-0003", voucher_applied: true, voucher: "5000", voucher_amount: 5_000, total: 0 },
+        { number: "TLY-2026-0002", voucher_applied: false, voucher: "0", voucher_amount: null, total: 110_000 },
+        // Capped vouchers (the full amount is unknown) stay null and take the setting at the next change.
+        { number: "TLY-2026-0003", voucher_applied: true, voucher: "5000", voucher_amount: null, total: 0 },
+        { number: "TLY-2026-0004", voucher_applied: true, voucher: "0", voucher_amount: null, total: 0 },
       ]);
     } finally {
       await db.drop();
