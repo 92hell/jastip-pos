@@ -395,6 +395,7 @@ export const en: Dictionary = {
     proof_not_image: "The receipt must be a photo (JPG, PNG or WebP).",
     proof_too_large: "The photo is too large (max 800 KB).",
     not_overpaid: "Nothing was overpaid.",
+    client_has_payments: "This order already has payments, so its client cannot be changed. Make a new order for the other client.",
     failed: "Some fields need attention. Check the marked ones.",
   },
 };
