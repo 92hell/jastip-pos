@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createClient } from "@/lib/clients";
-import { createOrder, getOrder, listOrders, updateOrder, type OrderInput } from "@/lib/orders";
+import { createOrder, getOrder, listOrders, setItemStatus, updateOrder, type OrderInput } from "@/lib/orders";
 import { updateSettings, DEFAULT_SETTINGS } from "@/lib/settings";
 import { db } from "./setup";
 
@@ -78,6 +78,37 @@ describe("Orders", () => {
     const r = await createOrder(db, order(siti, { applyVoucher: true }), null);
 
     expect(r.ok && (await getOrder(db, r.id))).toMatchObject({ voucherApplied: true, voucher: 15_000, total: 360_000 });
+  });
+
+  it("keep the voucher they were made with when the shop's voucher changes later", async () => {
+    await updateSettings(db, { ...DEFAULT_SETTINGS, voucherAmount: "10000" });
+    const siti = await client();
+    const result = await createOrder(db, order(siti, { applyVoucher: true, items: [item(), item({ name: "Dompet", unitPrice: "100rb" })] }), null);
+    if (!result.ok) throw new Error(JSON.stringify(result.errors));
+    const before = (await getOrder(db, result.id))!;
+    expect(before.voucher).toBe(10_000);
+
+    // Next month the Instagram-tag voucher becomes 25rb; this order was agreed at 10rb.
+    await updateSettings(db, { ...DEFAULT_SETTINGS, voucherAmount: "25000" });
+
+    // An item sells out and comes back (both price the order again from its stored lines).
+    await setItemStatus(db, result.id, before.items[1].id, "sold_out");
+    await setItemStatus(db, result.id, before.items[1].id, "bought");
+    let saved = (await getOrder(db, result.id))!;
+    expect(saved.voucher).toBe(10_000);
+    expect(saved.total).toBe(before.total);
+
+    // Editing it (ongkir now known) keeps its voucher too.
+    const input = order(siti, { applyVoucher: true, shipping: "18rb", items: [item({ id: before.items[0].id }), item({ id: before.items[1].id, name: "Dompet", unitPrice: "100rb" })] });
+    expect(await updateOrder(db, result.id, input)).toMatchObject({ ok: true });
+    saved = (await getOrder(db, result.id))!;
+    expect(saved.voucher).toBe(10_000);
+    expect(saved.total).toBe(before.total + 18_000);
+
+    // A new order gets the new voucher.
+    const next = await createOrder(db, order(siti, { applyVoucher: true }), null);
+    if (!next.ok) throw new Error("order");
+    expect((await getOrder(db, next.id))!.voucher).toBe(25_000);
   });
 
   it("refuse bad input field by field, and an unknown or deleted client", async () => {
