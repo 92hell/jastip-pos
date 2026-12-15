@@ -14,6 +14,15 @@ export const en: Dictionary = {
     offline: "You are offline. Shopping lists still work; ticks are sent when there is signal.",
     demoBanner: "This is a public demo: please don't enter real personal data. Everything resets regularly.",
   },
+  problems: {
+    notFoundTitle: "Page not found",
+    notFoundBody: "This page does not exist, or what it showed was deleted. Check the link, or go back to the dashboard.",
+    errorTitle: "Something went wrong",
+    errorBody: "This page could not be loaded. Trying again usually works; if it still fails, try again in a few minutes.",
+    retry: "Try again",
+    home: "Go to the dashboard",
+    code: "Code: {code}",
+  },
   shop: {
     rules: "Jastip rules",
     chatOnWhatsApp: "Chat on WhatsApp",
@@ -129,6 +138,7 @@ export const en: Dictionary = {
     viewProof: "View receipt",
     remove: "Remove",
     removeConfirm: "Remove this payment entry?",
+    creditSpent: "This credit was already used on another order: remove the payment that used it first.",
     kinds: { payment: "Paid", refund: "Refunded", to_credit: "Kept as credit" },
     credit: "Client credit: {amount}",
     overpaid: "The client paid {amount} too much (something was called off).",
@@ -395,6 +405,7 @@ export const en: Dictionary = {
     proof_not_image: "The receipt must be a photo (JPG, PNG or WebP).",
     proof_too_large: "The photo is too large (max 800 KB).",
     not_overpaid: "Nothing was overpaid.",
+    client_has_payments: "This order already has payments, so its client cannot be changed. Make a new order for the other client.",
     failed: "Some fields need attention. Check the marked ones.",
   },
 };

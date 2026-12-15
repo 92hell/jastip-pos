@@ -13,6 +13,15 @@ export const id = {
     offline: "Sedang offline. Daftar belanja tetap bisa dipakai; centang dikirim saat ada sinyal.",
     demoBanner: "Ini demo publik: jangan masukkan data pribadi asli. Semua data kembali seperti semula secara berkala.",
   },
+  problems: {
+    notFoundTitle: "Halaman tidak ditemukan",
+    notFoundBody: "Halaman ini tidak ada, atau datanya sudah dihapus. Cek lagi link-nya, atau kembali ke beranda.",
+    errorTitle: "Ada yang tidak beres",
+    errorBody: "Halaman ini gagal dimuat. Biasanya cukup dicoba lagi; kalau masih gagal, coba beberapa menit lagi.",
+    retry: "Coba lagi",
+    home: "Ke beranda",
+    code: "Kode: {code}",
+  },
   shop: {
     rules: "Aturan jastip",
     chatOnWhatsApp: "Chat di WhatsApp",
@@ -128,6 +137,7 @@ export const id = {
     viewProof: "Lihat bukti",
     remove: "Hapus",
     removeConfirm: "Hapus catatan pembayaran ini?",
+    creditSpent: "Kreditnya sudah dipakai di pesanan lain: hapus dulu pembayaran yang memakainya.",
     kinds: { payment: "Bayar", refund: "Dikembalikan", to_credit: "Jadi kredit" },
     credit: "Kredit klien: {amount}",
     overpaid: "Klien kelebihan bayar {amount} (ada barang yang dibatalkan).",
@@ -394,6 +404,7 @@ export const id = {
     proof_not_image: "Bukti harus foto (JPG, PNG, atau WebP).",
     proof_too_large: "Foto terlalu besar (maks. 800 KB).",
     not_overpaid: "Tidak ada kelebihan bayar.",
+    client_has_payments: "Pesanan ini sudah ada pembayarannya, jadi kliennya tidak bisa diganti. Buat pesanan baru untuk klien yang lain.",
     failed: "Ada yang belum benar. Periksa isian yang ditandai.",
   },
 };

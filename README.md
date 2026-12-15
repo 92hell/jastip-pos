@@ -47,7 +47,7 @@ around a generic point-of-sale:
 |---|---|
 | One pure pricing function, used by the form and the server | What she sees while typing is exactly what is saved. Whole rupiah only; anything impossible is refused rather than guessed. Its tests are written from her real pricing. |
 | "Sold out" is a state, not a deletion | The item, the client's answer and any swap stay on the order, so the invoice and the money explain themselves later. |
-| A 128-bit invoice link instead of client accounts | Clients already live in WhatsApp. The page leaves out address, notes and receipt photos, is not indexed, sends no referrer, and the link can be replaced. |
+| An unguessable invoice link instead of client accounts | Clients already live in WhatsApp. The page leaves out address, notes and receipt photos, is not indexed, sends no referrer, and the link can be replaced. |
 | Offline shopping lists with a hand-written service worker | Malls have dead spots. Only shopping lists are stored; ticks wait on the phone and are sent when signal returns; signing out deletes them. Every caching rule is in one short file. |
 | What is left of ready stock is never stored | It is worked out from what came in, direct sales and recounts, minus the order lines that use the item, so editing an order, calling a line off or undoing a sale gives stock back by itself. Each change locks the item, so the last unit cannot be sold twice. |
 | Money changes inside transactions, behind row locks | Order numbers come from one atomic counter per Jakarta year; payments, swaps and status changes lock their order first, so two quick taps cannot spend a client's credit twice. |
@@ -57,7 +57,7 @@ around a generic point-of-sale:
 | Free hosting, honestly handled | Two free Render services (demo and her shop) on free Neon databases; the demo link is a small page on GitHub Pages that wakes it ([docs/DEPLOY.md](docs/DEPLOY.md)). |
 
 **Tested:** 37 unit tests, 62 integration tests against PostgreSQL 17 in Docker with the real
-migrations, 27 end-to-end journeys in a real browser at desktop and phone size, and 6 tests for the
+migrations, 27 end-to-end journeys in a real browser at desktop and phone size, and 9 tests for the
 wake-up page; all in CI on every pull request.
 
 ## Screenshots
@@ -131,11 +131,11 @@ Built in milestones, one pull request each:
   cash or the client's credit, each with an optional photo of the transfer receipt (made smaller in
   the browser, only visible to staff). The order shows what is paid, what is still due and the DP.
   When a paid item is called off, the difference is refunded or kept as credit for the next order.
-- **Invoice link**: each order has a private link (`/id/i/<128-bit token>`) the client opens
-  without signing in: items with their status, totals, payments, what is still due and where to
-  pay. No address, notes or receipt photos; not indexed by search engines; the link is not passed
-  on to other sites; she can replace it with a new one. "Send invoice" opens WhatsApp with the
-  message and link ready.
+- **Invoice link**: each order has a private link (`/id/i/<random token>`, 32 hex characters with at
+  least 122 random bits) the client opens without signing in: items with their status, totals,
+  payments, what is still due and where to pay. No address, notes or receipt photos; not indexed by
+  search engines; the link is not passed on to other sites; she can replace it with a new one. "Send
+  invoice" opens WhatsApp with the message and link ready.
 - **Dashboard**: what needs doing, each linking to where it is done: items still to buy (per
   event), sold-out items waiting for the client, items to pack and to send, DPs not paid in full,
   overpaid orders to refund or keep as credit. Then the money: what clients still owe, what came in
@@ -242,6 +242,6 @@ a PostgreSQL database for the app (`E2E_DATABASE_URL`, default
 | `DATABASE_URL` | (required) | PostgreSQL connection |
 | `OWNER_USERNAME`, `OWNER_PASSWORD`, `OWNER_NAME` | (none) | Owner account created on first start (password 12+ characters); later changes are made in the app |
 | `OWNER_PASSWORD_RESET` | (none) | A forgotten password: any new value puts the owner's password back to `OWNER_PASSWORD` once and signs out every device ([how](docs/DEPLOY.md#if-laili-forgets-her-password)) |
-| `DEMO_MODE` | `false` | Public demo: sample shop, fake payment accounts, demo sign-in, reset on every start (on the free plan: after every sleep) |
+| `DEMO_MODE` | `false` | Public demo: sample shop, fake payment accounts, demo sign-in, reset on every start (on the free plan: after every sleep). Refuses to start on a database that has any account other than the demo admin, or data without accounts, so a real shop is never wiped |
 | `TRUST_PROXY` | `false` | Behind a hosting proxy, use `X-Forwarded-For` for sign-in throttling |
 | `PUBLIC_URL` | (from the request) | Public address used in invoice links sent to clients |

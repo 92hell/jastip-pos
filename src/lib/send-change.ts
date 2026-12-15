@@ -9,6 +9,7 @@ export async function sendChange(change: Change): Promise<"ok" | "rejected"> {
     credentials: "same-origin",
   });
   if (response.status === 204) return "ok";
-  if (response.status === 400 || response.status === 404) return "rejected";
+  // 409: the item changed on another device since the tick; the list is refreshed to show it as it is.
+  if (response.status === 400 || response.status === 404 || response.status === 409) return "rejected";
   throw new Error(`Not sent (${response.status})`);
 }

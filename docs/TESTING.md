@@ -191,7 +191,7 @@ Against a real PostgreSQL with the real migrations (Testcontainers, or TEST_DATA
 **The client's invoice link**
 
 - shows the order, its status and balance, and her payment accounts, but nothing private
-- is a 128-bit token; unknown or malformed tokens show nothing; a new link replaces the old one
+- is a random 32-character token (122 random bits at first, 128 once replaced); unknown or malformed tokens show nothing; a new link replaces the old one
 - every order gets its own link
 
 ### `tests/integration/settings.test.ts`
