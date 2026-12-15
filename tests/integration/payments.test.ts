@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createClient } from "@/lib/clients";
 import { getInvoice } from "@/lib/invoice";
-import { createOrder, getOrder, setItemStatus, cancelSoldOut, type OrderInput } from "@/lib/orders";
+import { createOrder, getOrder, setItemStatus, cancelSoldOut, updateOrder, type OrderInput } from "@/lib/orders";
 import { clientCredit, deletePayment, getProof, orderMoney, recordPayment, renewInvoiceLink, settleOverpayment } from "@/lib/payments";
 import { DEFAULT_SETTINGS, updateSettings } from "@/lib/settings";
 import { db } from "./setup";
@@ -140,6 +140,29 @@ describe("Called-off items already paid for", () => {
       expect(await clientCredit(db, clientId)).toBe(0);
       expect((await orderMoney(db, orderId))!.balance).toMatchObject({ overpaid: 200_000 });
     });
+  });
+});
+
+describe("An order's client", () => {
+  it("cannot be changed once the order has payments (her credit would pay someone else's order, her link would show it)", async () => {
+    const { orderId } = await newOrder();
+    const order = (await getOrder(db, orderId))!;
+    const other = await createClient(db, { name: "Dina", whatsapp: "", address: "", notes: "", isReseller: false });
+    if (!other.ok) throw new Error("client");
+    const input = (clientId: number) => ({
+      clientId, note: "", bundles: [], discount: "", applyVoucher: false, shipping: "", dpPercent: "",
+      items: order.items.map((i) => ({ id: i.id, name: i.name, store: i.store, quantity: i.quantity, unitPrice: String(i.unitPrice), feeMode: "nett" as const, feeAmount: "", feePercent: "", bundle: "" })),
+    });
+
+    // No payments yet: a mistake in choosing the client can still be fixed.
+    expect(await updateOrder(db, orderId, input(other.id))).toMatchObject({ ok: true });
+    expect(await updateOrder(db, orderId, input(order.clientId))).toMatchObject({ ok: true });
+
+    await recordPayment(db, orderId, pay("100rb"), null);
+    expect(await updateOrder(db, orderId, input(other.id))).toEqual({ ok: false, errors: { clientId: "client_has_payments" } });
+    expect((await getOrder(db, orderId))!.clientId).toBe(order.clientId);
+    // Everything else can still be edited.
+    expect(await updateOrder(db, orderId, { ...input(order.clientId), note: "warna hitam" })).toMatchObject({ ok: true });
   });
 });
 

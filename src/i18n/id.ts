@@ -395,6 +395,7 @@ export const id = {
     proof_not_image: "Bukti harus foto (JPG, PNG, atau WebP).",
     proof_too_large: "Foto terlalu besar (maks. 800 KB).",
     not_overpaid: "Tidak ada kelebihan bayar.",
+    client_has_payments: "Pesanan ini sudah ada pembayarannya, jadi kliennya tidak bisa diganti. Buat pesanan baru untuk klien yang lain.",
     failed: "Ada yang belum benar. Periksa isian yang ditandai.",
   },
 };

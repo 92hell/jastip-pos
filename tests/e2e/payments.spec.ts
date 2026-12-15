@@ -72,6 +72,13 @@ test("after a paid item is called off, the difference is kept as credit and pays
   await payments.getByRole("button", { name: "Catat pembayaran" }).click();
   await expect(payments.getByText("Lunas", { exact: true })).toBeVisible();
 
+  // Paid: the order stays with its client (the rest of it can still be edited).
+  const orderPage = page.url();
+  await page.getByRole("link", { name: "Ubah", exact: true }).click();
+  await expect(page.getByLabel("Klien").filter({ visible: true })).toBeDisabled();
+  await expect(page.getByText("Pesanan ini sudah ada pembayarannya, jadi kliennya tidak bisa diganti.", { exact: false })).toBeVisible();
+  await page.goto(orderPage);
+
   await page.getByLabel("Status Dompet").selectOption({ label: "Sold out" });
   await page.getByRole("button", { name: "Simpan", exact: true }).first().click();
   await page.getByRole("button", { name: "Dibatalkan: Dompet" }).click();

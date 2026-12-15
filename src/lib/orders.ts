@@ -3,7 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/lib/db";
 import {
-  clients, ITEM_STATUSES, orderBundles, orderCounters, orderItems, orders, events,
+  clients, ITEM_STATUSES, orderBundles, orderCounters, orderItems, orders, events, payments,
   type Client, type ItemStatus, type Order, type OrderItem, type ShopEvent,
 } from "@/lib/db/schema";
 import { escapeLike, fieldErrors } from "@/lib/clients";
@@ -251,7 +251,7 @@ export async function updateOrder(db: Db, id: number, input: OrderInput): Promis
   return unlessShort(() => db.transaction(async (tx): Promise<OrderResult> => {
     // Typed select (not raw SQL): voucher_amount is a bigint, and raw rows would bring it as a string.
     const [current] = await tx
-      .select({ number: orders.number, eventId: orders.eventId, voucherApplied: orders.voucherApplied, voucherAmount: orders.voucherAmount })
+      .select({ number: orders.number, eventId: orders.eventId, clientId: orders.clientId, voucherApplied: orders.voucherApplied, voucherAmount: orders.voucherAmount })
       .from(orders)
       .where(eq(orders.id, id))
       .for("update");
@@ -261,6 +261,12 @@ export async function updateOrder(db: Db, id: number, input: OrderInput): Promis
       orderId: id, eventId: current.eventId, voucherAmount: current.voucherApplied ? current.voucherAmount : null, items: new Map(lines.map((l) => [l.id, l])),
     });
     if (!prepared.ok) return prepared;
+    // Once money is recorded, the order belongs to its client: their credit paid it, their invoice
+    // link shows it. Choosing the wrong client is fixed before the first payment. Checked against the
+    // locked row; payments lock the same order row, so a new payment cannot slip in between.
+    if (prepared.order.clientId !== current.clientId && (await hasPayments(tx as unknown as Db, id))) {
+      return { ok: false, errors: { clientId: "client_has_payments" } };
+    }
     await reserveStock(tx as unknown as Db, prepared, id);
     await tx
       .update(orders)
@@ -269,6 +275,12 @@ export async function updateOrder(db: Db, id: number, input: OrderInput): Promis
     await writeLines(tx as unknown as Db, id, prepared);
     return { ok: true as const, id, number: current.number };
   }));
+}
+
+/** Whether any money (payment, refund, credit) is recorded on the order. */
+export async function hasPayments(db: Db, orderId: number) {
+  const [row] = await db.select({ id: payments.id }).from(payments).where(eq(payments.orderId, orderId)).limit(1);
+  return Boolean(row);
 }
 
 /** Prices a saved order again from its stored lines, e.g. after an item sold out or was replaced. */
