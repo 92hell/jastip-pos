@@ -128,6 +128,7 @@ export const id = {
     viewProof: "Lihat bukti",
     remove: "Hapus",
     removeConfirm: "Hapus catatan pembayaran ini?",
+    creditSpent: "Kreditnya sudah dipakai di pesanan lain: hapus dulu pembayaran yang memakainya.",
     kinds: { payment: "Bayar", refund: "Dikembalikan", to_credit: "Jadi kredit" },
     credit: "Kredit klien: {amount}",
     overpaid: "Klien kelebihan bayar {amount} (ada barang yang dibatalkan).",

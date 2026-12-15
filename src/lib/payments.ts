@@ -143,11 +143,23 @@ export async function settleOverpayment(
   });
 }
 
-/** Removes an entry recorded by mistake; credit it used or created is undone with it. */
-export async function deletePayment(db: Db, orderId: number, paymentId: number) {
-  await db.transaction(async (tx) => {
-    await lockOrder(tx as unknown as Db, orderId);
-    await tx.delete(payments).where(and(eq(payments.id, paymentId), eq(payments.orderId, orderId)));
+/**
+ * Removes an entry recorded by mistake; credit it used or created is undone with it. Refused (false)
+ * when that would take the client's credit below zero: the credit an entry created has already been
+ * spent on another order, so the payment that spent it has to be removed first.
+ */
+export async function deletePayment(db: Db, orderId: number, paymentId: number): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // Locks the order and its client, so credit cannot be spent while this is checked.
+    const clientId = await lockOrder(tx as unknown as Db, orderId);
+    if (!clientId) return false;
+    const [{ change }] = await tx
+      .select({ change: sql<number>`coalesce(sum(${clientCredits.amount}), 0)::bigint` })
+      .from(clientCredits)
+      .where(eq(clientCredits.paymentId, paymentId));
+    if (Number(change) > 0 && (await creditOf(tx as unknown as Db, clientId)) - Number(change) < 0) return false;
+    const deleted = await tx.delete(payments).where(and(eq(payments.id, paymentId), eq(payments.orderId, orderId))).returning({ id: payments.id });
+    return deleted.length > 0;
   });
 }
 
